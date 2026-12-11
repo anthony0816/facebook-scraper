@@ -4,41 +4,17 @@
   "private": true,
   "description": "Facebook scraper usando Playwright con Chrome real",
   "type": "module",
-  "main": "index.mjs",
+  "main": "cli.mjs",
   "bin": {
     "scraper": "cli.mjs"
   },
   "scripts": {
-    "start": "node index.mjs",
-    "chrome": "node index.mjs chrome",
-    "edge": "node index.mjs edge",
-    "firefox": "node index.mjs firefox",
-    "public": "node publicacion/public.mjs",
-    "public:chrome": "node publicacion/public.mjs chrome",
-    "public:edge": "node publicacion/public.mjs edge",
-    "status:count": "node publicacion/status.mjs count",
-    "status:dedup": "node publicacion/status.mjs dedup",
-    "collect": "node publicacion/collectUrls.mjs",
-    "collect:edge": "node publicacion/collectUrls.mjs edge",
-    "public:multi": "node publicacion/publicMulti.mjs",
-    "public:multi:edge": "node publicacion/publicMulti.mjs edge",
-    "public:reset": "node publicacion/reset.mjs",
-    "profile:create": "node publicacion/profile.mjs create",
-    "profile:list": "node publicacion/profile.mjs list",
-    "profile:checkout": "node publicacion/profile.mjs checkout",
-    "profile:delete": "node publicacion/profile.mjs delete",
-    "profile:init": "node publicacion/profile.mjs init",
-    "depurator:init": "node publicacion/depurator.mjs init",
-    "depurator:run": "node publicacion/depurator.mjs run",
-    "depurator:reset": "node publicacion/depurator.mjs reset",
-    "profile:version:save": "node scripts/profileVersions.mjs save",
-    "profile:version:list": "node scripts/profileVersions.mjs list",
-    "profile:version:restore": "node scripts/profileVersions.mjs restore"
+    "start": "node cli.mjs",
+    "help": "node cli.mjs help"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "packageManager": "pnpm@10.26.1",
   "dependencies": {
     "playwright": "^1.61.1"
   }

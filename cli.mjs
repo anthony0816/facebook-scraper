@@ -1,26 +1,64 @@
 #!/usr/bin/env node
 import { spawnSync } from 'child_process';
-import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 
-if (args.length === 0 || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
-  const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf-8'));
-  const width = Math.max(...Object.keys(scripts).map(s => s.length));
+// Mapeo de comandos a sus archivos reales (sin depender de pnpm)
+const commands = {
+  'start': 'index.mjs',
+  'chrome': 'index.mjs chrome',
+  'edge': 'index.mjs edge',
+  'firefox': 'index.mjs firefox',
+  'public': 'publicacion/public.mjs',
+  'public:chrome': 'publicacion/public.mjs chrome',
+  'public:edge': 'publicacion/public.mjs edge',
+  'public:multi': 'publicacion/publicMulti.mjs',
+  'public:multi:edge': 'publicacion/publicMulti.mjs edge',
+  'public:reset': 'publicacion/reset.mjs',
+  'collect': 'publicacion/collectUrls.mjs',
+  'collect:edge': 'publicacion/collectUrls.mjs edge',
+  'status:count': 'publicacion/status.mjs count',
+  'status:dedup': 'publicacion/status.mjs dedup',
+  'profile:create': 'publicacion/profile.mjs create',
+  'profile:list': 'publicacion/profile.mjs list',
+  'profile:checkout': 'publicacion/profile.mjs checkout',
+  'profile:delete': 'publicacion/profile.mjs delete',
+  'profile:init': 'publicacion/profile.mjs init',
+  'depurator:init': 'publicacion/depurator.mjs init',
+  'depurator:run': 'publicacion/depurator.mjs run',
+  'depurator:reset': 'publicacion/depurator.mjs reset',
+  'profile:version:save': 'scripts/profileVersions.mjs save',
+  'profile:version:list': 'scripts/profileVersions.mjs list',
+  'profile:version:restore': 'scripts/profileVersions.mjs restore',
+};
 
-  console.log('Uso: scraper <script> [args...]');
-  console.log('Ej: scraper public:reset  |  scraper public chrome  |  scraper status:count\n');
-  for (const [name, cmd] of Object.entries(scripts)) {
-    console.log(`  ${name.padEnd(width)}  ${cmd}`);
+if (args.length === 0 || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
+  console.log('Uso: scraper <comando> [args...]\n');
+  console.log('Comandos disponibles:');
+  const width = Math.max(...Object.keys(commands).map(c => c.length));
+  for (const name of Object.keys(commands)) {
+    console.log(`  ${name.padEnd(width)}`);
   }
   process.exit(0);
 }
 
-const [script, ...rest] = args;
-const result = spawnSync('pnpm', [script, ...rest], {
+const [command, ...rest] = args;
+const target = commands[command];
+
+if (!target) {
+  console.error(`❌ Comando desconocido: "${command}"`);
+  console.log('Ejecuta "scraper help" para ver los comandos disponibles.');
+  process.exit(1);
+}
+
+// Dividir el target en archivo y argumentos por defecto (ej: 'index.mjs chrome')
+const [file, ...defaultArgs] = target.split(' ');
+
+// Ejecuta el script con Node directamente (usará el node.exe portable si está en el PATH)
+const result = spawnSync('node', [join(root, file), ...defaultArgs, ...rest], {
   cwd: root,
   stdio: 'inherit',
   shell: true,
