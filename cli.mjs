@@ -33,6 +33,7 @@ const commands = {
   'profile:version:save': 'scripts/profileVersions.mjs save',
   'profile:version:list': 'scripts/profileVersions.mjs list',
   'profile:version:restore': 'scripts/profileVersions.mjs restore',
+  'sc': 'scripts/shortcuts/sc.mjs',
 };
 
 if (args.length === 0 || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
@@ -57,11 +58,18 @@ if (!target) {
 // Dividir el target en archivo y argumentos por defecto (ej: 'index.mjs chrome')
 const [file, ...defaultArgs] = target.split(' ');
 
-// Ejecuta el script con Node directamente (usará el node.exe portable si está en el PATH)
+// 'sc' corre en el directorio donde se invoco el comando (para -f y para los scripts del pipeline).
+// El resto mantiene cwd=root para no cambiar comportamiento existente.
+const isSc = command === 'sc';
+const invokeCwd = process.cwd();
 const result = spawnSync('node', [join(root, file), ...defaultArgs, ...rest], {
-  cwd: root,
+  cwd: isSc ? invokeCwd : root,
   stdio: 'inherit',
   shell: true,
+  env: {
+    ...process.env,
+    ...(isSc ? { SCRAPER_PROJECT_ROOT: root, SCRAPER_INVOKE_CWD: invokeCwd } : {}),
+  },
 });
 
 process.exit(result.status ?? 1);
