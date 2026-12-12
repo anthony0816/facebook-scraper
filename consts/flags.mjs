@@ -7,4 +7,5 @@ export const flags = [
   { name: "batch-limit", default: 10, required_argument: true , exe_envs : [env_multi] },
   { name: "depurator", default: '', required_argument: true , exe_envs : [env_multi, env_slingle] },
   { name: "group-limit", default: 100, required_argument: true  , exe_envs : [env_slingle]},
+  { name: "exit-after-finish", default: true, required_argument: false  , exe_envs : [env_slingle, env_multi]},
 ];

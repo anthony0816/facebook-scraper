@@ -542,7 +542,13 @@ async function main() {
     }
   }
 
-  console.log(`\n[3/3] Finalizado. El navegador queda abierto.`);
+  if(flags['exit-after-finish']){
+    console.log(`\n [3/3] Finalizado, saliendo... (exit-after-finish})`)
+    process.exit(0)
+  }
+
+    console.log(`\n[3/3] Finalizado. El navegador queda abierto.`);
+
 }
 
 main().catch(err => {

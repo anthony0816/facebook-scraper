@@ -261,6 +261,11 @@ async function main() {
     }
   }
 
+  if(flags['exit-after-finish']){
+    console.log(`\n [3/3] Finalizado, saliendo... (exit-after-finish})`)
+    process.exit(0)
+  }
+
   console.log(`\n[4/4] Proceso finalizado. El navegador queda abierto.`);
 }
 
