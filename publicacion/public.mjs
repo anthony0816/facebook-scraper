@@ -5,10 +5,11 @@ import { isVisited, markVisited, markVisitedOnError } from './groupTrace.mjs';
 import { sleep, randomBetween, parseCliArgs, waitForElement, waitForElementToDisappear, waitForHandleToDisappear, getAllImages, goto, verifyFlags, mixArray, pasteMessage, actionNoDepurator } from './utils.mjs';
 import { join } from 'path';
 import { ensureActiveProfilePath } from './profileManager.mjs';
-import {getDepurator} from './depurator.mjs'
+import { getDepurator } from './depurator.mjs';
+import { ExecutionManager as execManager } from '../executions/executions.mjs';
 
 const { flags, positional } = parseCliArgs(process.argv.slice(2));
-verifyFlags(flags,'single')
+verifyFlags(flags, 'single');
 const depuratorName = flags.depurator ?? null;
 const browserName = positional[0] || 'chrome';
 const driver = getDriver(browserName);
@@ -31,15 +32,14 @@ const collectedGroups = existsSync(COLLECTED_FILE)
   ? JSON.parse(readFileSync(COLLECTED_FILE, 'utf-8'))
   : [];
 
-const grups_urls = collectedGroups
-  .filter(g => g.approved !== false)
-  .filter(g => !depuratorName || g.depuration?.depurators?.[depuratorName]?.passed === true)
-  .map(g => g.url);
+const message = existsSync(MESSAGE_FILE)
+  ? JSON.parse(readFileSync(MESSAGE_FILE, 'utf-8')).text
+  : '';
 
 if (depuratorName) {
   console.log(`🔍 Filtrando por depurador "${depuratorName}" (solo passed === true, sin recomputar)`);
-  const depurator =  getDepurator(depuratorName)
-  if (!depurator) actionNoDepurator(depuratorName)
+  const depurator = getDepurator(depuratorName);
+  if (!depurator) actionNoDepurator(depuratorName);
 }
 
 // Mismo criterio de "ya manejado" que antes: sin error se da por publicado, y el
@@ -53,26 +53,32 @@ function isHandled(url) {
   });
 }
 
-const alreadyHandled = grups_urls.filter(u => u && isHandled(u.trim()));
+const alreadyHandled = collectedGroups.filter(g =>
+  g.approved !== false &&
+  (!depuratorName || g.depuration?.depurators?.[depuratorName]?.passed === true) &&
+  g.url && isHandled(g.url.trim())
+);
+
 if (alreadyHandled.length > 0) {
-  console.log(`✔️  Ya publicados (${alreadyHandled.length}):`);
-  alreadyHandled.forEach(u => console.log(`  ${u}`));
+  console.log(`Ya publicados (${alreadyHandled.length}):`);
+  alreadyHandled.forEach(g => console.log(`  ${g.url}`));
 }
 
-let targetUrls = grups_urls
-  .map(u => u && u.trim())
-  .filter(u => u && !isHandled(u));
+let pending = collectedGroups.filter(g =>
+  g.approved !== false &&
+  (!depuratorName || g.depuration?.depurators?.[depuratorName]?.passed === true) &&
+  g.url &&
+  !isHandled(g.url.trim())
+);
 
 if (groupLimit != null) {
-  targetUrls = targetUrls.slice(0, groupLimit);
+  pending = pending.slice(0, groupLimit);
 }
-if(flags['randomize'] ){
-  targetUrls =  mixArray(targetUrls)
+if (flags['randomize']) {
+  pending = mixArray(pending);
 }
 
-const message = existsSync(MESSAGE_FILE)
-  ? JSON.parse(readFileSync(MESSAGE_FILE, 'utf-8')).text
-  : '';async function postToGroup(page, url) {
+async function postToGroup(page, url) {
   console.log(`  Navegando a: ${url}`);
   // await page.goto(url, { waitUntil: 'load', timeout: 600000 });
   await goto(page, url, params.MAX_NAVEGATION_RETRIES)
@@ -99,7 +105,7 @@ const message = existsSync(MESSAGE_FILE)
 
   if (!clicked) {
     console.log(`  ⚠️ No se encontró botón "Escribe algo", buscando otro selector...`);
-    
+
     const fallbackSelectors = [
       'div[role="button"]:has-text("Crear")',
       'div[role="button"]:has-text("publicación")',
@@ -113,7 +119,7 @@ const message = existsSync(MESSAGE_FILE)
       }
     }
 
-    return {error : 'not_public_button_found'}
+    return { error: 'not_public_button_found' };
   }
 
   const lexicalEditor = await waitForElement(
@@ -227,49 +233,94 @@ const message = existsSync(MESSAGE_FILE)
     console.log(`  ⚠️ El modal no se cerró en el tiempo esperado, continuando de todas formas`);
   }
 
-  return {success : true};
+  return { success: true };
 }
 
-async function main() {
-  console.log(`[1/4] Lanzando ${browserName}...`);
-  const context = await driver.launch();
+export async function main(args) {
+  const { browserName, driver, collectedGroups, pendingGroups, flags, params } = args;
 
-  console.log('[2/4] Creando página...');
-  const page = await context.newPage();
+  const allGroups = collectedGroups;
+  const targetGroups = pendingGroups;
 
-  console.log(`[3/4] Grupos a publicar: ${targetUrls.length}${groupLimit != null ? ` (límite: ${groupLimit})` : ''}`);
+  const executionParams = {
+    ...args,
+    publishedGroups: null,
+    state: null,
+    execMode: 'single',
+    error: null,
+  };
 
-  for (let i = 0; i < targetUrls.length; i++) {
-    const url = targetUrls[i];
+  try {
+    console.log(`[1/3] Lanzando ${browserName}...`);
+    const context = await driver.launch();
+    const page = await context.newPage();
 
-    console.log(`\n--- Grupo ${i + 1}/${targetUrls.length} ---`);
-    const {success, error} = await postToGroup(page, url);
+    const allPublishedGroups = [];
+    console.log(`[2/3] Grupos a publicar: ${targetGroups.length}${groupLimit != null ? ` (limite: ${groupLimit})` : ''}`);
 
-    if (success) {
-      markVisited(url);
+    for (let i = 0; i < targetGroups.length; i++) {
+      const group = targetGroups[i];
+      const url = group.url && group.url.trim();
+
+      console.log(`\n--- Grupo ${i + 1}/${targetGroups.length} ---`);
+      const { success, error } = await postToGroup(page, url);
+
+      if (success) {
+        markVisited(url);
+        allPublishedGroups.push(group);
+      }
+      if (error) {
+        if (error == 'not_public_button_found') markVisitedOnError(url, error);
+        if (error == 'no_text_editor_found') markVisitedOnError(url, error);
+      }
+
+      if (i < targetGroups.length - 1) {
+        const delay = randomBetween(params.POST_INTERVAL_MIN, params.POST_INTERVAL_MAX);
+        console.log(`  Esperando ${(delay / 1000).toFixed(0)}s antes del proximo grupo...`);
+        await sleep(delay);
+      }
     }
-    if(error){
-      if(error == 'not_public_button_found')  markVisitedOnError(url, error)
-      if(error == 'no_text_editor_found') markVisitedOnError(url, error)
 
-    }
+    executionParams.publishedGroups = allPublishedGroups;
+    executionParams.state = 'success';
 
-    if (i < targetUrls.length - 1) {
-      const delay = randomBetween(params.POST_INTERVAL_MIN, params.POST_INTERVAL_MAX);
-      console.log(`  Esperando ${(delay / 1000).toFixed(0)}s antes del próximo grupo...`);
-      await sleep(delay);
-    }
+    return { executionParams, status: 'success' };
+  } catch (err) {
+    executionParams.state = 'error';
+    return { executionParams, status: 'error', error: err.message || err };
   }
-
-  if(flags['exit-after-finish']){
-    console.log(`\n [3/3] Finalizado, saliendo... (exit-after-finish})`)
-    process.exit(0)
-  }
-
-  console.log(`\n[4/4] Proceso finalizado. El navegador queda abierto.`);
 }
 
-main().catch(err => {
-  console.error('❌ Error:', err.message || err);
+async function resolveSuccessExec(executionParams) {
+  await execManager.createExecution(executionParams);
+
+  if (flags['exit-after-finish']) {
+    console.log(`\n[3/3] Finalizado, saliendo... (exit-after-finish)`);
+    process.exit(0);
+  }
+
+  console.log(`\n[3/3] Finalizado. El navegador queda abierto.`);
+}
+
+async function resolveErrorExec(executionParams, error) {
+  await execManager.createExecution({ ...executionParams, error });
+  console.error('Error:', error);
   process.exit(1);
-});
+}
+
+async function exec(argsForExecution) {
+  const { executionParams, status, error } = await main(argsForExecution);
+  if (status == 'success') await resolveSuccessExec(executionParams);
+  if (status == 'error') await resolveErrorExec(executionParams, error);
+}
+
+const argsForExecution = {
+  browserName,
+  driver,
+  collectedGroups,
+  pendingGroups: pending,
+  flags,
+  params,
+};
+
+exec(argsForExecution);
