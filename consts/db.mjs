@@ -1,0 +1,1 @@
+export const DB_DRIVER_TYPE = 'JSON' // My be also SQLITE | POSTGRES | MYSQL

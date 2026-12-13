@@ -19,7 +19,8 @@ import {
   actionNoDepurator
 } from './utils.mjs';
 import { ensureActiveProfilePath } from './profileManager.mjs';
-import {getDepurator} from './depurator.mjs'
+import {getDepurator} from './depurator.mjs';
+import {ExecutionManager as execManager}  from '../executions/executions.mjs'
 
 const { flags, positional } = parseCliArgs(process.argv.slice(2));
 verifyFlags(flags,'multi')
@@ -381,6 +382,7 @@ async function clickPublish(page) {
 // publicación final tiene éxito o no; por eso solo se persiste en visited.json
 // cuando `success` es true.
 async function postDynamicBatch(page, anchor, remaining, capacity) {
+  // return  { success : [], consumed : []}
   console.log(`  Navegando a: ${anchor.url}`);
   await goto(page, anchor.url, params.MAX_NAVEGATION_RETRIES);
 
@@ -490,57 +492,89 @@ async function postDynamicBatch(page, anchor, remaining, capacity) {
   return { success: true, consumed };
 }
 
-async function main() {
-  console.log(`[1/3] Lanzando ${browserName}...`);
-  const context = await driver.launch();
-  const page = await context.newPage();
+export async function main(args) {
+  const {browserName, driver, collectedGroups, pendingGroups, flags, params } =  args
 
-  const alreadyPublished = allGroups.filter(g => isVisited(g.url, r => r?.status === 'success'));
-  if (alreadyPublished.length > 0) {
-    console.log(`\n✔️  Ya publicados (${alreadyPublished.length}):`);
-    alreadyPublished.forEach(g => console.log(`  ${g.name} - ${g.url}`));
+  const allGroups =  collectedGroups
+  const pending =  pendingGroups
+
+  const executionParams =  {
+        ...args, 
+        publishedGroups : null, 
+        state : null,
+        execMode: 'multi',
+        error: null
+      }
+
+  try{
+
+      console.log(`[1/3] Lanzando ${browserName}...`);
+      const context = await driver.launch();
+      const page = await context.newPage();
+
+      const alreadyPublished = allGroups.filter(g => isVisited(g.url, r => r?.status === 'success'));
+      if (alreadyPublished.length > 0) {
+        console.log(`\n✔️  Ya publicados (${alreadyPublished.length}):`);
+        alreadyPublished.forEach(g => console.log(`  ${g.name} - ${g.url}`));
+      }
+    
+      let remaining = [...pending];
+    
+      if (flags['randomize']) remaining = mixArray(remaining)
+      
+      const capacity = Math.max(params.BATCH_SIZE - 1, 0);
+
+      console.log(`\n[2/3] ${remaining.length} pendientes | hasta ${capacity} grupo(s) adicionale(s) por publicación${batchLimit != null ? ` | límite: ${batchLimit} batch(es)` : ''}`);
+
+      let round = 0;
+      let allPublishedGroups = []
+      while (remaining.length > 0) {
+        if (batchLimit != null && round >= batchLimit) {
+          console.log(`\n  Límite de ${batchLimit} batch(es) alcanzado, se corta acá (quedan ${remaining.length} pendientes para la próxima corrida)`);
+          break;
+        }
+      
+        round++;
+        const anchor = remaining.shift();
+        console.log(`\n--- Ronda ${round} | quedan ${remaining.length} ---`);
+        console.log(`  Grupo (ancla): ${anchor.name} - ${anchor.url}`);
+      
+        const { success, consumed } = await postDynamicBatch(page, anchor, remaining, capacity);
+      
+        if (success) {
+          markVisited(anchor.url);
+          for (const g of consumed) markVisited(g.url);
+        
+          const publishedGroups = [anchor, ...consumed];
+          allPublishedGroups.push(...publishedGroups)
+          console.log(`\n✅ Publicación exitosa para grupos (${publishedGroups.length}):`);
+          publishedGroups.forEach(g => console.log(`  ${g.name} - ${g.url}`));
+        } else {
+          markVisitedOnError(anchor.url, 'multi_anchor_failed');
+          console.log(`  ❌ Falló el ancla "${anchor.name}" (${consumed.length} adicionales quemados igual para esta corrida, sin marcar en visited.json)`);
+        }
+      
+        if (remaining.length > 0 && (batchLimit == null || round < batchLimit)) {
+          const delay = params.REST_BETWEEN_BATCHES;
+          console.log(`  Descansando ${(delay / 1000).toFixed(0)}s...`);
+          await sleep(delay);
+        }
+      }
+    
+      // Create Success Execution 
+      executionParams.publishedGroups = allPublishedGroups
+      executionParams.state = 'success'
+
+      return {executionParams, status : 'success'}
+  } catch(err){
+    executionParams.state = 'error'
+      return {executionParams, status : 'error', error : err.message || er}
   }
 
-  let remaining = [...pending];
+}
 
-  if (flags['randomize']) remaining = mixArray(remaining)
-  
-  const capacity = Math.max(params.BATCH_SIZE - 1, 0);
-
-  console.log(`\n[2/3] ${remaining.length} pendientes | hasta ${capacity} grupo(s) adicionale(s) por publicación${batchLimit != null ? ` | límite: ${batchLimit} batch(es)` : ''}`);
-
-  let round = 0;
-  while (remaining.length > 0) {
-    if (batchLimit != null && round >= batchLimit) {
-      console.log(`\n  Límite de ${batchLimit} batch(es) alcanzado, se corta acá (quedan ${remaining.length} pendientes para la próxima corrida)`);
-      break;
-    }
-
-    round++;
-    const anchor = remaining.shift();
-    console.log(`\n--- Ronda ${round} | quedan ${remaining.length} ---`);
-    console.log(`  Grupo (ancla): ${anchor.name} - ${anchor.url}`);
-
-    const { success, consumed } = await postDynamicBatch(page, anchor, remaining, capacity);
-
-    if (success) {
-      markVisited(anchor.url);
-      for (const g of consumed) markVisited(g.url);
-
-      const publishedGroups = [anchor, ...consumed];
-      console.log(`\n✅ Publicación exitosa para grupos (${publishedGroups.length}):`);
-      publishedGroups.forEach(g => console.log(`  ${g.name} - ${g.url}`));
-    } else {
-      markVisitedOnError(anchor.url, 'multi_anchor_failed');
-      console.log(`  ❌ Falló el ancla "${anchor.name}" (${consumed.length} adicionales quemados igual para esta corrida, sin marcar en visited.json)`);
-    }
-
-    if (remaining.length > 0 && (batchLimit == null || round < batchLimit)) {
-      const delay = params.REST_BETWEEN_BATCHES;
-      console.log(`  Descansando ${(delay / 1000).toFixed(0)}s...`);
-      await sleep(delay);
-    }
-  }
+async function resolveSuccessExec(executionParams){
+  await execManager.createExecution(executionParams)
 
   if(flags['exit-after-finish']){
     console.log(`\n [3/3] Finalizado, saliendo... (exit-after-finish})`)
@@ -548,10 +582,28 @@ async function main() {
   }
 
     console.log(`\n[3/3] Finalizado. El navegador queda abierto.`);
-
 }
 
-main().catch(err => {
-  console.error('❌ Error:', err.message || err);
+async function resolveErrorExec(executionParams, error){
+  await execManager.createExecution({...executionParams, error})
+   console.error('❌ Error:', execRes.message || execRes);
   process.exit(1);
-});
+}
+
+async function exec(argsForExecution){
+ const {executionParams, status, error } = await main(argsForExecution)
+  if (status == 'success') await resolveSuccessExec(executionParams)
+  if (status == 'error') await resolveErrorExec(executionParams, error) 
+}
+
+const argsForExecution = {
+  browserName,
+  driver,
+  collectedGroups : allGroups,
+  pendingGroups : pending,
+  flags,
+  params
+}
+
+exec(argsForExecution)
+
