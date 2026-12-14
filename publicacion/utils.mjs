@@ -2,6 +2,7 @@ import { readdirSync } from 'fs';
 import { join } from 'path';
 import { params } from './public_params.mjs';
 import {flags as existing_flags}  from '../consts/flags.mjs'
+import {envs} from '../consts/flags.mjs'
 
 export function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
@@ -103,14 +104,10 @@ export function parseCliArgs(argv) {
 
 export function verifyFlags(flags, method){
   if (!method) throw new Error('no methon provided in verify flag')
-  const ALLOWED_FLAGS_SLINGE = existing_flags.filter(flag => flag.exe_envs.some(env => env == 'single'))
-  const ALLOWED_FLAGS_MULTI =  existing_flags.filter(flag => flag.exe_envs.some(env => env == 'multi'))
-  let  target = null
-  if (method ==  'multi') target =  ALLOWED_FLAGS_MULTI
-  if (method == 'single') target = ALLOWED_FLAGS_SLINGE
-  if (!target)  throw new Error ('no valid method provided in verify flag')
+  const ALLOWED_FLAGS = existing_flags.filter(flag => flag.exe_envs.some(env => env == method))
+  if (!ALLOWED_FLAGS)  throw new Error (`method ${method} not valid in verifyFlags, allowed ones ${envs}`)
   Object.keys(flags).forEach(f => {
-    if (!target.some(allowed => f == allowed.name )) throw new Error('Not allowed flag ' + f)
+    if (!ALLOWED_FLAGS.some(allowed => f == allowed.name )) throw new Error('Not allowed flag ' + f)
   })
 }
 

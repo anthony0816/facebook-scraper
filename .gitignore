@@ -5,6 +5,7 @@ visited.json
 collected_groups.json
 /z_folder
 profiles/
+meta/
 meta/versions/
 meta/executions
 repomix-output.xml
