@@ -2,7 +2,7 @@ import { getDriver } from '../drivers/index.mjs';
 import { readFileSync, existsSync } from 'fs';
 import { params } from './public_params.mjs';
 import { isVisited, markVisited, markVisitedOnError } from './groupTrace.mjs';
-import { sleep, randomBetween, parseCliArgs, waitForElement, waitForElementToDisappear, waitForHandleToDisappear, getAllImages, goto, verifyFlags, mixArray, pasteMessage, actionNoDepurator } from './utils.mjs';
+import { sleep, randomBetween, parseCliArgs, waitForElement, waitForElementToDisappear, waitForHandleToDisappear, getAllImages, goto, verifyFlags, mixArray, pasteMessage, actionNoDepurator, resolveImgsDir, resolveMessage } from './utils.mjs';
 import { join } from 'path';
 import { ensureActiveProfilePath } from './profileManager.mjs';
 import { getDepurator } from './depurator.mjs';
@@ -25,16 +25,13 @@ if (flags['group-limit'] != null) {
 
 const profilePath = ensureActiveProfilePath();
 const COLLECTED_FILE = join(profilePath, 'collected_groups.json');
-const MESSAGE_FILE = join(profilePath, 'message.json');
-const imgsDir = join(profilePath, 'imgs');
+const imgsDir = resolveImgsDir(flags['imgs-route'], profilePath);
 
 const collectedGroups = existsSync(COLLECTED_FILE)
   ? JSON.parse(readFileSync(COLLECTED_FILE, 'utf-8'))
   : [];
 
-const message = existsSync(MESSAGE_FILE)
-  ? JSON.parse(readFileSync(MESSAGE_FILE, 'utf-8')).text
-  : '';
+const message = resolveMessage(flags, profilePath);
 
 if (depuratorName) {
   console.log(`🔍 Filtrando por depurador "${depuratorName}" (solo passed === true, sin recomputar)`);

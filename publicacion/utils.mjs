@@ -1,7 +1,12 @@
-import { readdirSync } from 'fs';
-import { join } from 'path';
+import { readdirSync, existsSync, readFileSync, statSync } from 'fs';
+import { join, isAbsolute, dirname } from 'path';
+import { fileURLToPath } from 'url';
 import { params } from './public_params.mjs';
 import {flags as existing_flags}  from '../consts/flags.mjs'
+import { getGlobalProfilePath } from './profileManager.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = join(__dirname, '..');
 import {envs} from '../consts/flags.mjs'
 
 export function sleep(ms) {
@@ -112,9 +117,78 @@ export function verifyFlags(flags, method){
 }
 
 export function getAllImages(dir) {
-  return readdirSync(dir)
+  if (!existsSync(dir)) return [];
+  const images = readdirSync(dir)
     .filter(f => /\.(jpe?g|png|gif|webp)$/i.test(f))
     .map(f => join(dir, f));
+  return images;
+}
+
+export function resolveImgsDir(flagValue, profilePath) {
+  if (!flagValue) return join(profilePath, 'imgs');
+  const raw = String(flagValue).trim();
+  const resolved = isAbsolute(raw)
+    ? raw
+    : (raw.startsWith('meta/') || raw.startsWith('meta\\'))
+      ? join(PROJECT_ROOT, raw)
+      : join(PROJECT_ROOT, 'meta', raw);
+  if (!existsSync(resolved)) {
+    console.error(`No se encontro el directorio de imagenes: ${resolved}`);
+    process.exit(1);
+  }
+  if (!statSync(resolved).isDirectory()) {
+    console.error(`La ruta de imagenes no es un directorio: ${resolved}`);
+    process.exit(1);
+  }
+  const images = getAllImages(resolved);
+  if (images.length === 0) {
+    console.error(`No se encontraron imagenes en: ${resolved}`);
+    process.exit(1);
+  }
+  console.log(`Usando directorio de imagenes: ${resolved} (${images.length} imagenes)`);
+  return resolved;
+}
+
+export function readJsonSafe(filePath) {
+  if (!existsSync(filePath)) return null;
+  try {
+    return JSON.parse(readFileSync(filePath, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
+export function resolveMessage(flags, profilePath) {
+  const messageName = (flags['message-name'] || '').trim();
+  const globalFirst = !!flags['global-first'];
+
+  const localPath = join(profilePath, 'message.json');
+  const globalPath = getGlobalProfilePath('message.json');
+
+  const local = readJsonSafe(localPath);
+  const global = readJsonSafe(globalPath);
+
+  const ordered = globalFirst ? [global, local] : [local, global];
+
+  if (messageName) {
+    for (const data of ordered) {
+      if (data && Object.prototype.hasOwnProperty.call(data, messageName)) {
+        const value = data[messageName];
+        if (typeof value !== 'string') {
+          console.error(`El mensaje "${messageName}" existe pero no es texto`);
+          process.exit(1);
+        }
+        console.log(`Usando mensaje: "${messageName}"`);
+        return value;
+      }
+    }
+    console.error(`No se encontro el mensaje "${messageName}" (global-first=${globalFirst})`);
+    process.exit(1);
+  }
+
+  // default: mantener comportamiento anterior (perfil activo, clave "text")
+  if (local && typeof local.text === 'string') return local.text;
+  return '';
 }
 
 export async function goto(page, url, retries = 4, timeout = 240000) {

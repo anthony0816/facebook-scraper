@@ -2,6 +2,7 @@ import { ensureActiveProfilePath, getGlobalProfilePath } from './profileManager.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs';
 import { join, relative } from 'path';
 import { fileURLToPath } from 'url';
+import { parseCliArgs, verifyFlags } from './utils.mjs';
 
 
 const PROFILE_DEPURATION_DIR = ensureActiveProfilePath('depuration');
@@ -24,6 +25,7 @@ const GLOBAL = depurationPaths(GLOBAL_DEPURATION_DIR);
 // Agregado solo para que la función run sepa dónde está el archivo de datos
 const COLLECTED_GROUPS_FILE = join(PROFILE_DEPURATION_DIR, '../collected_groups.json');
 let resolvers = {}
+let globalFirst = false; // -global-profile-first: busca primero en global, luego en perfil
 
 // =============================================
 // INIT — crea la estructura de depuración (local o global)
@@ -146,12 +148,25 @@ function readJsonSafe(path) {
 
 // Busca `name` primero en `localMap`, si no está cae a `globalMap`. Se usa
 // igual para depuradores, rules y statements — el mismo criterio de cascada
-// en los tres niveles.
-function buildLookup(localMap, globalMap) {
-  return function lookup(name) {
-    if (localMap && Object.prototype.hasOwnProperty.call(localMap, name)) return localMap[name];
-    if (globalMap && Object.prototype.hasOwnProperty.call(globalMap, name)) return globalMap[name];
-    return null;
+// en los tres niveles. Con -global-profile-first se invierte el orden.
+function hasOwn(obj, name) {
+  return obj && Object.prototype.hasOwnProperty.call(obj, name);
+}
+
+function buildLookup(localMap, globalMap, kind) {
+  return function lookup(name, { required = true } = {}) {
+    const inLocal = hasOwn(localMap, name);
+    const inGlobal = hasOwn(globalMap, name);
+    if (globalFirst) {
+      if (inGlobal) return globalMap[name];
+      if (inLocal) return localMap[name];
+    } else {
+      if (inLocal) return localMap[name];
+      if (inGlobal) return globalMap[name];
+    }
+    if (!required) return null;
+    console.error(`❌ No se encontró ${kind} "${name}" ni en global ni en el perfil activo`);
+    process.exit(1);
   };
 }
 
@@ -244,9 +259,9 @@ function loadResolvers() {
   }
 
   return {
-    lookupDepurator: buildLookup(localDepurators, globalDepurators),
-    lookupRule: buildLookup(localRules.map, globalRules.map),
-    lookupStatement: buildLookup(localStatements.map, globalStatements.map),
+    lookupDepurator: buildLookup(localDepurators, globalDepurators, 'depurador'),
+    lookupRule: buildLookup(localRules.map, globalRules.map, 'rule'),
+    lookupStatement: buildLookup(localStatements.map, globalStatements.map, 'statement'),
     availableDepurators: [
       ...new Set([
         ...Object.keys(localDepurators || {}),
@@ -337,10 +352,6 @@ async function depuratorRun(depuratorName) {
       // AND implícito: TODAS las rules del array deben pasar
       const passed = depurator.rules.every(ruleName => {
         const ruleObj = lookupRule(ruleName);
-        if (!ruleObj) {
-          console.warn(`⚠️ Regla '${ruleName}' no encontrada (ni en el perfil activo ni en global)`);
-          return false;
-        }
         return evaluateRuleAST(ruleObj, group, lookupStatement);
       });
 
@@ -422,12 +433,13 @@ function resetDepurator(depuratorName) {
   }
 }
 
-export function getDepurator(depuratorName){
+export function getDepurator(depuratorName, options = {}) {
+  globalFirst = !!options.globalFirst;
   if (!resolvers || Object.keys(resolvers).length == 0) resolvers = loadResolvers()
 
   const {lookupDepurator} = resolvers
 
-  const depurator = lookupDepurator(depuratorName);
+  const depurator = lookupDepurator(depuratorName, { required: false });
     if (!depurator || !Array.isArray(depurator.rules)) {
     return null
     }
@@ -440,7 +452,7 @@ export function getDepurator(depuratorName){
 // ENTRY POINT (Punto de entrada CLI)
 // =============================================
 
-const RUN_USAGE = 'Uso: node depurator.mjs run <nombre_del_depurador>';
+const RUN_USAGE = 'Uso: node depurator.mjs run <nombre_del_depurador> [--global-profile-first]';
 const RESET_USAGE = 'Uso: node depurator.mjs reset <nombre_del_depurador> | all';
 
 function printError(usageMessage) {
@@ -453,7 +465,15 @@ const isMain = process.argv[1] === __filename;
 if (isMain){
 
   const command = process.argv[2];
-  const depuratorName = process.argv[3];
+  const { flags, positional } = parseCliArgs(process.argv.slice(3));
+  if (command === 'run') {
+    verifyFlags(flags, 'depurator');
+    globalFirst = !!flags['global-profile-first'];
+  } else if (Object.keys(flags).length > 0) {
+    console.error('❌ Flags no soportadas para este comando');
+    process.exit(1);
+  }
+  const depuratorName = positional[0];
   
   if (command === 'init') {
     initDepuration();
@@ -477,7 +497,7 @@ if (isMain){
   } else {
     console.log('Uso:');
     console.log('  node depurator.mjs init');
-    console.log('  node depurator.mjs run <nombre_del_depurador>');
+    console.log('  node depurator.mjs run <nombre_del_depurador> [--global-profile-first]');
     console.log('  node depurator.mjs reset <nombre_del_depurador> | all');
     process.exit(1);
   }

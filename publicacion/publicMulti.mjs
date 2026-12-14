@@ -16,7 +16,9 @@ import {
   verifyFlags,
   pasteMessage,
   waitForCondition,
-  actionNoDepurator
+  actionNoDepurator,
+  resolveImgsDir,
+  resolveMessage
 } from './utils.mjs';
 import { ensureActiveProfilePath } from './profileManager.mjs';
 import {getDepurator} from './depurator.mjs';
@@ -39,19 +41,16 @@ if (flags['batch-limit'] != null) {
 
 const profilePath = ensureActiveProfilePath();
 const COLLECTED_FILE = join(profilePath, 'collected_groups.json');
-const MESSAGE_FILE = join(profilePath, 'message.json');
-const imgsDir = join(profilePath, 'imgs');
+const imgsDir = resolveImgsDir(flags['imgs-route'], profilePath);
 
 if (!existsSync(COLLECTED_FILE)) {
-  console.error('❌ No se encuentra collected_groups.json. Ejecutá pnpm collect primero.');
+  console.error('No se encuentra collected_groups.json. Ejecuta pnpm collect primero.');
   process.exit(1);
 }
 
 const allGroups = JSON.parse(readFileSync(COLLECTED_FILE, 'utf-8'));
 
-const message = existsSync(MESSAGE_FILE)
-  ? JSON.parse(readFileSync(MESSAGE_FILE, 'utf-8')).text
-  : '';
+const message = resolveMessage(flags, profilePath);
 
 if (depuratorName) {
   console.log(`🔍 Filtrando por depurador "${depuratorName}" (solo passed === true, sin recomputar)`);
