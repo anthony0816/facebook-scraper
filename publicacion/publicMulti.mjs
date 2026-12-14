@@ -328,13 +328,14 @@ async function getSelectedChipNames(page) {
 
   return page.evaluate(() => {
     const chips = document.querySelectorAll(
-      'div[role="dialog"] [aria-label^="Suprimir "], div[role="dialog"] [aria-label^="Remove "]'
+      'div[role="dialog"] [aria-label^="Suprimir "], div[role="dialog"] [aria-label^="Eliminar "], div[role="dialog"] [aria-label^="Remove "]'
     );
     const names = [];
     for (const chip of chips) {
       const label = chip.getAttribute('aria-label') || '';
       const match =
         label.match(/^Suprimir (.+) de la lista para compartir$/) ||
+        label.match(/^Eliminar (.+) de la lista para compartir$/) ||
         label.match(/^Remove (.+) from the list to share$/i);
       if (match) {
         names.push(match[1].trim());
@@ -345,11 +346,11 @@ async function getSelectedChipNames(page) {
 }
 
 async function clickBack(page) {
-  const sel = 'div[aria-label="Atrás"], div[aria-label="Back"]';
+  const sel = 'div[aria-label="Volver"], div[aria-label="Atrás"], div[aria-label="Back"]';
   const el = await page.$(sel);
   if (el) { await el.click(); return true; }
-  return false;
-}
+    return false;
+  }
 
 async function clickPublish(page) {
   const sels = [
