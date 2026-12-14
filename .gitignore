@@ -6,5 +6,7 @@ collected_groups.json
 /z_folder
 profiles/
 meta/versions/
+meta/executions
 repomix-output.xml
 sc-yml/*.yml
+

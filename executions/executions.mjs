@@ -1,3 +1,4 @@
+import {DBManager} from '../db/db_manager.mjs'
 export class ExecutionManager {
 
   /**
@@ -31,6 +32,7 @@ export class ExecutionManager {
       error
     } = args;
     console.log({args})
-    return 1;
+    const res = await DBManager.create('execution', args)
+    
   }
 }

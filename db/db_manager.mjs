@@ -1,18 +1,19 @@
-import {useDriver} from './drivers/hooks.mjs'
+import { useDriver } from './drivers/hooks.mjs';
 
-class DBManager{
-    driver
+class DatabaseManager {
+    driver;
 
-    constructor(driver){
-        this.driver = driver
+    constructor(driver) {
+        this.driver = driver;
     }
 
-     create(model){}
-     delete(model, id){}
-     update(model, id, fields){}
-     patch(model, id, fields){}
-
+    async create(model, fields) {
+        return await this.driver.create(model, fields);
+    }
+    delete(model, id) {}
+    update(model, id, fields) {}
+    patch(model, id, fields) {}
 }
 
-export const DBManager = DBManager(useDriver())
+export const DBManager = new DatabaseManager(useDriver());
 
