@@ -16,39 +16,75 @@ function sleep(ms) {
 
 async function extractUrls(page) {
   return page.evaluate(() => {
-    const links = document.querySelectorAll('a[href*="/groups/"]');
+    const container = document.querySelector('div.x14nfmen');
+    let root = document.body;
+    if (container && container.querySelector('a[href*="/groups/"]')) {
+      root = container;
+    }
+    const links = root.querySelectorAll('a[href*="/groups/"]');
     const groups = new Map();
+
+    function getGroupId(href) {
+      try {
+        const url = new URL(href, location.origin);
+        const match = url.pathname.match(/^\/groups\/(\d+)\/?$/);
+        if (!match) return null;
+        const p = url.searchParams;
+        if (
+          p.has('notif_id') ||
+          p.has('notif_t') ||
+          p.has('comment_id') ||
+          p.has('post_id') ||
+          p.get('ref') === 'notif'
+        ) return null;
+        return match[1];
+      } catch {
+        return null;
+      }
+    }
+
+    function getNameFromLink(link) {
+      const clone = link.cloneNode(true);
+      clone.querySelectorAll('div.xzpqnlu, .xzpqnlu').forEach(el => el.remove());
+      const raw = clone.textContent.replace(/\s+/g, ' ').trim();
+      return raw.replace(/^No leída\s*/i, '').replace(/Activo por última vez.*/i, '').trim();
+    }
 
     for (const link of links) {
       const href = link.getAttribute('href');
       if (!href) continue;
-      const match = href.match(/\/groups\/(\d+)/);
-      if (!match) continue;
-      const full = `https://www.facebook.com/groups/${match[1]}`;
-      const text = link.textContent.trim();
+      const id = getGroupId(href);
+      if (!id) continue;
+
+      const full = `https://www.facebook.com/groups/${id}`;
+      const text = getNameFromLink(link);
 
       if (text && !/^\d+$/.test(text)) {
-        const clean = text.replace(/Activo por última vez.*/i, '').trim();
         const existing = groups.get(full);
         if (!existing || /^\d+$/.test(existing)) {
-          groups.set(full, clean);
+          groups.set(full, text);
         }
       } else if (!groups.has(full)) {
-        groups.set(full, match[1]);
+        groups.set(full, id);
       }
     }
 
     for (const [url, name] of groups) {
       if (/^\d+$/.test(name)) {
-        const path = url.replace('https://www.facebook.com', '');
-        const link = document.querySelector(`a[href="${path}"]`);
-        if (link) {
-          const card = link.closest('div.x1jx94hy, div[role="article"], div.x9f619');
-          if (card) {
-            const nameSpan = card.querySelector('span.x193iq5w span.x193iq5w, [role="heading"]');
-            if (nameSpan) {
-              const t = nameSpan.textContent.trim().replace(/Activo por última vez.*/i, '').trim();
-              if (t) groups.set(url, t);
+        const id = url.split('/groups/')[1];
+        const linksForGroup = Array.from(root.querySelectorAll('a[href*="/groups/"]'))
+          .filter(a => getGroupId(a.getAttribute('href') || '') === id);
+        for (const link of linksForGroup) {
+          const card = link.closest('div.x9f619, div[role="article"]');
+          if (!card) continue;
+          const nameSpan = card.querySelector('span.x193iq5w span.x193iq5w, [role="heading"]');
+          if (nameSpan) {
+            const clone = nameSpan.cloneNode(true);
+            clone.querySelectorAll('.xzpqnlu').forEach(el => el.remove());
+            const t = clone.textContent.replace(/\s+/g, ' ').trim().replace(/Activo por última vez.*/i, '').trim();
+            if (t) {
+              groups.set(url, t);
+              break;
             }
           }
         }
